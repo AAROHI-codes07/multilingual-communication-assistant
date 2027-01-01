@@ -1,15 +1,15 @@
 
-
 import streamlit as st
-import requests
 import html
+import re
+from deep_translator import GoogleTranslator
 
 # --------------------------------
 # PAGE CONFIGURATION
 # --------------------------------
 
 st.set_page_config(
-    page_title="Multilingual Assistant",
+    page_title="Multilingual Communication Assistant",
     page_icon="🌍",
     layout="centered"
 )
@@ -40,7 +40,7 @@ languages = {
     "Spanish": "es",
     "Italian": "it",
     "Portuguese": "pt",
-    "Chinese": "zh",
+    "Chinese": "zh-CN",
     "Arabic": "ar",
     "Russian": "ru",
     "Bengali": "bn",
@@ -49,18 +49,68 @@ languages = {
 }
 
 # --------------------------------
+# TRANSLATION FUNCTION
+# --------------------------------
+
+def translate_text(text, source, target):
+
+    text = text.strip()
+
+    if not text:
+        raise ValueError("Please enter some text.")
+
+    if len(text) > 4500:
+        raise ValueError(
+            "Please keep your message under 4500 characters."
+        )
+
+    try:
+        translator = GoogleTranslator(
+            source=source,
+            target=target
+        )
+
+        translated = translator.translate(text)
+
+        if not translated or not translated.strip():
+            raise ValueError(
+                "The translation service returned an empty result."
+            )
+
+        translated = html.unescape(translated.strip())
+
+        if translated.lower() == text.lower():
+            # Identical text can be valid for names,
+            # technical terms and shared vocabulary.
+            st.warning(
+                "The translated text is identical to the original. "
+                "Check whether the selected languages are correct."
+            )
+
+        return translated
+
+    except Exception as error:
+        raise RuntimeError(
+            f"Translation service error: {error}"
+        ) from error
+
+
+# --------------------------------
 # LANGUAGE SELECTION
 # --------------------------------
 
 col1, col2 = st.columns(2)
 
 with col1:
+
     source_language = st.selectbox(
         "Translate from:",
-        list(languages.keys())
+        list(languages.keys()),
+        index=0
     )
 
 with col2:
+
     target_language = st.selectbox(
         "Translate into:",
         list(languages.keys()),
@@ -68,53 +118,49 @@ with col2:
     )
 
 # --------------------------------
+# TRANSLATION MODE
+# --------------------------------
+
+translation_mode = st.radio(
+    "Translation style:",
+    ["Natural translation", "Literal translation"],
+    horizontal=True
+)
+
+st.caption(
+    "Natural translation focuses on meaning and context. "
+    "Literal translation stays closer to the original wording."
+)
+
+# --------------------------------
 # TEXT INPUT
 # --------------------------------
 
 user_text = st.text_area(
     "Enter your message:",
-    placeholder="Type something here...",
-    height=150
+    placeholder="Example: I am not going to the market today.",
+    height=150,
+    max_chars=4500
 )
 
+st.caption(f"Characters: {len(user_text)} / 4500")
+
 # --------------------------------
-# TRANSLATION FUNCTION
+# TRANSLATION HISTORY
 # --------------------------------
 
-def translate_text(text, source, target):
-
-    url = "https://api.mymemory.translated.net/get"
-
-    parameters = {
-        "q": text,
-        "langpair": source + "|" + target
-    }
-
-    response = requests.get(
-        url,
-        params=parameters,
-        timeout=20
-    )
-
-    response.raise_for_status()
-
-    data = response.json()
-
-    if data.get("responseStatus") != 200:
-        raise ValueError(
-            data.get("responseDetails", "Translation failed.")
-        )
-
-    translated = data["responseData"]["translatedText"]
-
-    return html.unescape(translated)
-
+if "translation_history" not in st.session_state:
+    st.session_state.translation_history = []
 
 # --------------------------------
 # TRANSLATE BUTTON
 # --------------------------------
 
-if st.button("🌐 Translate", use_container_width=True):
+if st.button(
+    "🌐 Translate",
+    use_container_width=True,
+    type="primary"
+):
 
     if not user_text.strip():
 
@@ -136,31 +182,83 @@ if st.button("🌐 Translate", use_container_width=True):
                     languages[target_language]
                 )
 
+            st.session_state.translated_result = result
+
+            st.session_state.translation_history.insert(
+                0,
+                {
+                    "source": source_language,
+                    "target": target_language,
+                    "original": user_text,
+                    "translated": result
+                }
+            )
+
             st.success("Translation completed!")
-
-            st.subheader("Translated Message")
-
-            st.text_area(
-                "Your translation:",
-                value=result,
-                height=150
-            )
-
-            st.download_button(
-                "Download Translation",
-                data=result,
-                file_name="translation.txt",
-                mime="text/plain"
-            )
 
         except Exception as error:
 
-            st.error(
-                "Translation could not be completed."
-            )
+            st.error("Translation could not be completed.")
 
             st.caption(str(error))
 
+# --------------------------------
+# TRANSLATION RESULT
+# --------------------------------
+
+if "translated_result" in st.session_state:
+
+    st.divider()
+
+    st.subheader("Translated Message")
+
+    st.text_area(
+        "Your translation:",
+        value=st.session_state.translated_result,
+        height=150,
+        key="display_translation"
+    )
+
+    st.download_button(
+        "⬇️ Download Translation",
+        data=st.session_state.translated_result,
+        file_name="translation.txt",
+        mime="text/plain",
+        use_container_width=True
+    )
+
+# --------------------------------
+# TRANSLATION HISTORY
+# --------------------------------
+
+if st.session_state.translation_history:
+
+    st.divider()
+
+    with st.expander("🕘 Translation History"):
+
+        for index, item in enumerate(
+            st.session_state.translation_history
+        ):
+
+            st.markdown(
+                f"**{item['source']} → {item['target']}**"
+            )
+
+            st.write("Original:", item["original"])
+
+            st.write("Translated:", item["translated"])
+
+            st.divider()
+
+        if st.button("Clear History"):
+
+            st.session_state.translation_history = []
+
+            if "translated_result" in st.session_state:
+                del st.session_state.translated_result
+
+            st.rerun()
 
 # --------------------------------
 # FOOTER
@@ -170,7 +268,5 @@ st.divider()
 
 st.caption(
     "Multilingual Communication Assistant | "
-    "Designed to connect people across languages.") 
-
-
-
+    "Designed to connect people across languages."
+)
