@@ -1,4 +1,3 @@
-
 import streamlit as st
 import html
 import re
@@ -270,3 +269,11 @@ st.caption(
     "Multilingual Communication Assistant | "
     "Designed to connect people across languages."
 )
+
+
+
+          
+        
+       
+   
+      
